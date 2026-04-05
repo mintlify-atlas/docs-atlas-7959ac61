@@ -1,0 +1,118 @@
+---
+title: "Plain text"
+description: "Extract content and statistics from plain text, JSON, XML, and other text-based files"
+---
+
+The text handler processes any file whose MIME type begins with `text/` as well as a set of well-known `application/` subtypes that carry text content.
+
+## Supported MIME types
+
+Any MIME type matching `text/*` is accepted, including:
+
+- `text/plain`
+- `text/html`
+- `text/css`
+- `text/csv`
+- `text/tsv` / `text/tab-separated-values`
+- `text/markdown`
+
+The following `application/` subtypes are also routed to the text handler:
+
+- `application/json`
+- `application/xml`
+- `application/javascript`
+- `application/typescript`
+- `application/x-javascript`
+- `application/xhtml+xml`
+- `application/ld+json`
+
+## What is extracted
+
+The handler returns the full decoded text content of the file as the `content` field of `DocumentMetadata`. No markup is stripped — HTML tags, XML elements, and JSON syntax are preserved as-is in the extracted string.
+
+## Encoding detection
+
+undms uses a two-stage process to decode raw file bytes into a string:
+
+1. **UTF-8 fast path** — the file bytes are tested with a zero-copy UTF-8 check. If the file is valid UTF-8, decoding completes immediately and `encoding` is set to `"utf-8"`.
+2. **Charset detection** — if the fast path fails, the [chardetng](https://docs.rs/chardetng) crate inspects the byte stream to determine the encoding. The detected encoding name is normalised to lowercase and reported in the `encoding` field of `DocumentMetadata`.
+
+If decoding produces an empty result for a non-empty file, the `error` field is set and `content` is empty.
+
+## TextMetadata fields
+
+When extraction succeeds, `metadata.text` is populated with a `TextMetadata` object:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `lineCount` | `number` | Number of lines in the content |
+| `wordCount` | `number` | Number of whitespace-delimited words |
+| `characterCount` | `number` | Total character count including whitespace |
+| `nonWhitespaceCharacterCount` | `number` | Character count excluding whitespace |
+
+## Examples
+
+### Extracting a plain text file
+
+```typescript
+import { extract } from 'undms';
+import { readFileSync } from 'node:fs';
+
+const results = extract([
+  {
+    name: 'notes.txt',
+    size: 42,
+    type: 'text/plain',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: readFileSync('notes.txt'),
+  },
+]);
+
+const doc = results[0].documents[0];
+
+console.log(doc.content);
+// "Meeting notes from Monday..."
+
+console.log(doc.encoding);
+// "utf-8"
+
+const text = doc.metadata?.text;
+console.log(text?.lineCount);           // e.g. 12
+console.log(text?.wordCount);           // e.g. 87
+console.log(text?.characterCount);      // e.g. 532
+console.log(text?.nonWhitespaceCharacterCount); // e.g. 448
+```
+
+### Extracting JSON content
+
+JSON files are treated as text. The raw JSON string is returned in `content` without any parsing.
+
+```typescript
+import { extract } from 'undms';
+
+const json = JSON.stringify({ name: 'Alice', role: 'admin' });
+
+const results = extract([
+  {
+    name: 'user.json',
+    size: Buffer.byteLength(json),
+    type: 'application/json',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: Buffer.from(json),
+  },
+]);
+
+const doc = results[0].documents[0];
+
+console.log(doc.content);
+// '{"name":"Alice","role":"admin"}'
+
+console.log(doc.encoding);
+// "utf-8"
+```
+
+<Tip>
+  To work with the extracted JSON as a JavaScript object, pass `doc.content` to `JSON.parse` after extraction.
+</Tip>

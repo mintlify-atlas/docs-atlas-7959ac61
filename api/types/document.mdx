@@ -1,0 +1,153 @@
+---
+title: "Document Types"
+description: "Input and output types for document objects"
+---
+
+## Document
+
+The `Document` interface represents an input file passed to `extract` or `computeDocumentSimilarity`. It mirrors the browser `File` interface so that files from web clients can be forwarded directly to undms without reshaping.
+
+```typescript
+interface Document {
+  name: string
+  size: number
+  type: string
+  lastModified: number
+  webkitRelativePath: string
+  buffer: Buffer
+}
+```
+
+<ResponseField name="name" type="string" required>
+  The file name, including extension (e.g. `"report.pdf"`). Returned as-is in the extraction result.
+</ResponseField>
+
+<ResponseField name="size" type="number" required>
+  File size in bytes. This value is informational — the actual byte length used during extraction is derived from `buffer`.
+</ResponseField>
+
+<ResponseField name="type" type="string" required>
+  MIME type string (e.g. `"application/pdf"`, `"text/plain"`). This field determines which extraction handler is selected. If no handler matches the MIME type, the document is returned with empty content and an `application/octet-stream` encoding.
+</ResponseField>
+
+<ResponseField name="lastModified" type="number" required>
+  Unix timestamp in milliseconds representing when the file was last modified. Not used during extraction, but preserved to match the browser `File` interface.
+</ResponseField>
+
+<ResponseField name="webkitRelativePath" type="string" required>
+  Relative path of the file within a directory selection (populated by `<input webkitdirectory>`). Pass an empty string `""` when not applicable.
+</ResponseField>
+
+<ResponseField name="buffer" type="Buffer" required>
+  Raw file bytes as a Node.js `Buffer`. This is the content that undms reads during extraction.
+</ResponseField>
+
+---
+
+## DocumentMetadata
+
+`DocumentMetadata` is the per-document result returned inside a `GroupedDocuments` group after calling `extract`.
+
+```typescript
+interface DocumentMetadata {
+  name: string
+  size: number
+  processingTime: number
+  encoding: string
+  content: string
+  metadata?: MetadataPayload
+  error?: string
+}
+```
+
+<ResponseField name="name" type="string">
+  Original file name, copied from the input `Document`.
+</ResponseField>
+
+<ResponseField name="size" type="number">
+  File size in bytes, derived from the length of the input buffer.
+</ResponseField>
+
+<ResponseField name="processingTime" type="number">
+  Milliseconds taken to extract the document. Measured from the moment the handler is called to when it returns.
+</ResponseField>
+
+<ResponseField name="encoding" type="string">
+  Detected character encoding reported by the handler (e.g. `"utf-8"`). Falls back to `"application/octet-stream"` when the encoding cannot be determined or the format is unsupported.
+</ResponseField>
+
+<ResponseField name="content" type="string">
+  Extracted plain text. Empty string when the format is unsupported or extraction fails.
+</ResponseField>
+
+<ResponseField name="metadata" type="MetadataPayload">
+  Optional format-specific metadata. Present only when the handler for the MIME type produces structured metadata. See [Metadata Types](/api/types/metadata) for the full shape.
+</ResponseField>
+
+<ResponseField name="error" type="string">
+  Optional error message set when extraction fails. When present, `content` is empty and `metadata` is absent.
+</ResponseField>
+
+---
+
+## GroupedDocuments
+
+`GroupedDocuments` is the top-level result returned by `extract`. Documents are grouped by their MIME type so that results for the same format are co-located.
+
+```typescript
+interface GroupedDocuments {
+  mimeType: string
+  documents: Array<DocumentMetadata>
+}
+```
+
+<ResponseField name="mimeType" type="string">
+  The MIME type shared by all documents in this group. Taken directly from the `type` field of the input `Document` objects.
+</ResponseField>
+
+<ResponseField name="documents" type="Array<DocumentMetadata>">
+  Array of extraction results for every document that matched this MIME type.
+</ResponseField>
+
+---
+
+## Example
+
+```typescript
+import { readFileSync } from 'fs'
+import { extract } from 'undms'
+
+// Construct a Document from a file on disk
+const fileBuffer = readFileSync('./contract.pdf')
+
+const doc: Document = {
+  name: 'contract.pdf',
+  size: fileBuffer.byteLength,
+  type: 'application/pdf',
+  lastModified: Date.now(),
+  webkitRelativePath: '',
+  buffer: fileBuffer,
+}
+
+// Extract text and metadata
+const groups: GroupedDocuments[] = extract([doc])
+
+for (const group of groups) {
+  console.log('MIME type:', group.mimeType)
+
+  for (const result of group.documents) {
+    if (result.error) {
+      console.error(`Failed to extract ${result.name}:`, result.error)
+      continue
+    }
+
+    console.log(`${result.name} — ${result.processingTime.toFixed(2)} ms`)
+    console.log('Encoding:', result.encoding)
+    console.log('Content preview:', result.content.slice(0, 200))
+
+    if (result.metadata?.pdf) {
+      console.log('PDF pages:', result.metadata.pdf.pageCount)
+    }
+  }
+}
+```

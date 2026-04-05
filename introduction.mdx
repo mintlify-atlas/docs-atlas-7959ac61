@@ -1,0 +1,66 @@
+---
+title: "Introduction"
+description: "What undms is and what it can do"
+---
+
+undms is a high-performance native Node.js addon for document text and metadata extraction with built-in similarity comparison. It is written in Rust and exposed to JavaScript through [napi-rs](https://napi.rs/), giving you the throughput of a compiled native binary with the ergonomics of a regular npm package.
+
+## Core capabilities
+
+- Extract plain text and structured metadata from six document formats in a single call
+- Compare extracted content against reference texts using four similarity algorithms
+- Run OCR on images using an on-device neural model (ocrs + rten) — no network calls required
+- Process multiple documents concurrently with zero extra configuration
+
+## Supported environments
+
+undms ships precompiled native binaries for Node.js and Bun. No compilation step is required when installing from npm.
+
+| Runtime | Minimum version |
+| ------- | --------------- |
+| Node.js | 20              |
+| Bun     | Latest stable   |
+
+## Architecture overview
+
+The core library is implemented in Rust (edition 2021) and compiled to a native `.node` addon via napi-rs. Document processing within a single `extract()` call is parallelized using [Rayon](https://github.com/rayon-rs/rayon) — each MIME type group is processed on its own thread. The handler registry is initialized once and reused across calls via a `OnceLock`.
+
+The JavaScript surface is thin: the three exported functions (`extract`, `computeDocumentSimilarity`, `computeTextSimilarity`) are direct FFI calls into the native addon with no additional runtime overhead.
+
+## Supported formats
+
+| Format | MIME type | Features |
+| ------ | --------- | -------- |
+| Text | `text/*`, `application/json`, `application/xml`, and similar | Content extraction, line/word/character counts |
+| DOCX | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` | Paragraphs, tables, images, hyperlinks |
+| XLSX | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` | Cell content, sheet names, row/column/cell counts |
+| PPTX | `application/vnd.openxmlformats-officedocument.presentationml.presentation` | Slide text, title, author, subject, slide count |
+| PDF | `application/pdf` | Text, title, author, subject, producer, page info |
+| Images | `image/jpeg`, `image/jpg`, `image/png`, `image/gif`, `image/bmp`, `image/tiff`, `image/webp` | OCR text, EXIF data, GPS location |
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Multi-format extraction" icon="layer-group">
+    One API handles plain text, DOCX, XLSX, PPTX, PDF, and six image formats. Results are grouped by MIME type.
+  </Card>
+  <Card title="Similarity comparison" icon="arrows-left-right-to-line">
+    Compare documents against reference texts using Jaccard, N-gram, Levenshtein, or a weighted Hybrid algorithm.
+  </Card>
+  <Card title="OCR support" icon="eye">
+    Extract text from images using on-device neural OCR (ocrs + rten). EXIF data and GPS coordinates are also extracted when present.
+  </Card>
+  <Card title="TypeScript types" icon="brackets-curly">
+    Full type definitions are included in the package. No separate `@types` package is needed.
+  </Card>
+  <Card title="Cross-platform binaries" icon="computer">
+    Precompiled native binaries for Windows (x64), macOS (x64 and arm64), and Linux (x64 GNU, x64 musl, arm64 GNU).
+  </Card>
+  <Card title="Parallel processing" icon="bolt">
+    Documents are processed concurrently using Rayon. Passing multiple documents in one call is faster than calling extract repeatedly.
+  </Card>
+</CardGroup>
+
+## License
+
+undms is released under the [MIT License](https://github.com/xcvzmoon/undms/blob/main/LICENSE).

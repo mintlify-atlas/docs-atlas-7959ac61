@@ -1,0 +1,165 @@
+---
+title: "Similarity Types"
+description: "Types for document similarity comparison results"
+---
+
+## SimilarityMatch
+
+`SimilarityMatch` represents a single successful match between a source document and one of the candidate reference texts. Only matches whose score meets or exceeds the configured threshold are included in the result.
+
+```typescript
+interface SimilarityMatch {
+  referenceIndex: number
+  similarityPercentage: number
+}
+```
+
+<ResponseField name="referenceIndex" type="number">
+  Zero-based index into the `referenceTexts` array passed to `computeDocumentSimilarity` or `computeTextSimilarity`. Use this to look up the matched reference text.
+</ResponseField>
+
+<ResponseField name="similarityPercentage" type="number">
+  Final combined similarity score on a 0–100 scale. Higher values indicate greater similarity. See the [scoring formula](#similarity-scoring) below for how this number is computed.
+</ResponseField>
+
+---
+
+## DocumentMetadataWithSimilarity
+
+`DocumentMetadataWithSimilarity` extends the standard `DocumentMetadata` result with a `similarityMatches` array. It is returned inside `GroupedDocumentsWithSimilarity` when calling `computeDocumentSimilarity`.
+
+```typescript
+interface DocumentMetadataWithSimilarity {
+  name: string
+  size: number
+  processingTime: number
+  encoding: string
+  content: string
+  metadata?: MetadataPayload
+  error?: string
+  similarityMatches: Array<SimilarityMatch>
+}
+```
+
+<ResponseField name="name" type="string">
+  Original file name, copied from the input `Document`.
+</ResponseField>
+
+<ResponseField name="size" type="number">
+  File size in bytes, derived from the length of the input buffer.
+</ResponseField>
+
+<ResponseField name="processingTime" type="number">
+  Milliseconds taken to extract the document.
+</ResponseField>
+
+<ResponseField name="encoding" type="string">
+  Detected character encoding. Falls back to `"application/octet-stream"` when the encoding cannot be determined.
+</ResponseField>
+
+<ResponseField name="content" type="string">
+  Extracted plain text. Empty string when the format is unsupported or extraction fails.
+</ResponseField>
+
+<ResponseField name="metadata" type="MetadataPayload">
+  Optional format-specific metadata. See [Metadata Types](/api/types/metadata).
+</ResponseField>
+
+<ResponseField name="error" type="string">
+  Optional error message set when extraction fails. When present, `similarityMatches` will be empty.
+</ResponseField>
+
+<ResponseField name="similarityMatches" type="Array<SimilarityMatch>">
+  List of reference texts that met or exceeded the similarity threshold, sorted in the order they were encountered during parallel processing. Empty when extraction failed or content is empty.
+</ResponseField>
+
+---
+
+## GroupedDocumentsWithSimilarity
+
+`GroupedDocumentsWithSimilarity` is the top-level result returned by `computeDocumentSimilarity`. Documents are grouped by MIME type, matching the structure of `GroupedDocuments` from `extract`.
+
+```typescript
+interface GroupedDocumentsWithSimilarity {
+  mimeType: string
+  documents: Array<DocumentMetadataWithSimilarity>
+}
+```
+
+<ResponseField name="mimeType" type="string">
+  The MIME type shared by all documents in this group.
+</ResponseField>
+
+<ResponseField name="documents" type="Array<DocumentMetadataWithSimilarity>">
+  Array of extraction and similarity results for every document that matched this MIME type.
+</ResponseField>
+
+---
+
+## Similarity Scoring
+
+<Note>
+  The final `similarityPercentage` is a weighted blend of two components:
+
+  **combined score = (content similarity × 0.8) + (text metadata similarity × 0.2)**
+
+  - **Content similarity (80%)** — computed between the extracted text and the reference text using the selected algorithm (`jaccard`, `ngram`, `levenshtein`, or `hybrid`).
+  - **Text metadata similarity (20%)** — compares four statistical properties of both texts: `lineCount`, `wordCount`, `characterCount`, and `nonWhitespaceCharacterCount`. Each field contributes equally; the closer the counts, the higher this component.
+
+  Metadata similarity is only factored in when `TextMetadata` is available for both the source and the reference. `TextMetadata` is computed from any non-empty string regardless of the original format — it is derived from the extracted `content`, not the raw file. The fallback to 100% content similarity applies only when either the source or a reference string is empty.
+</Note>
+
+---
+
+## Example
+
+```typescript
+import { readFileSync } from 'fs'
+import { computeDocumentSimilarity } from 'undms'
+import type { GroupedDocumentsWithSimilarity, SimilarityMatch } from 'undms'
+
+const referenceTexts = [
+  'The quick brown fox jumps over the lazy dog.',
+  'Lorem ipsum dolor sit amet, consectetur adipiscing elit.',
+  'All animals are equal, but some animals are more equal than others.',
+]
+
+const doc = {
+  name: 'essay.txt',
+  size: 0,
+  type: 'text/plain',
+  lastModified: Date.now(),
+  webkitRelativePath: '',
+  buffer: readFileSync('./essay.txt'),
+}
+
+const groups: GroupedDocumentsWithSimilarity[] = computeDocumentSimilarity(
+  [doc],
+  referenceTexts,
+  50,       // only include matches with score >= 50
+  'hybrid', // use the weighted combination of all algorithms
+)
+
+for (const group of groups) {
+  for (const result of group.documents) {
+    if (result.error) {
+      console.error(`Extraction failed for ${result.name}:`, result.error)
+      continue
+    }
+
+    if (result.similarityMatches.length === 0) {
+      console.log(`${result.name}: no matches above threshold`)
+      continue
+    }
+
+    console.log(`${result.name} — ${result.similarityMatches.length} match(es):`)
+
+    for (const match of result.similarityMatches) {
+      const ref = referenceTexts[match.referenceIndex]
+      console.log(
+        `  [${match.referenceIndex}] ${match.similarityPercentage.toFixed(1)}% — "${ref.slice(0, 60)}…"`,
+      )
+    }
+  }
+}
+```

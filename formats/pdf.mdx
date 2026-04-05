@@ -1,0 +1,95 @@
+---
+title: "PDF"
+description: "Extract text and document properties from PDF files"
+---
+
+The PDF handler extracts plain text content from all pages of a PDF and reads standard document info fields from the file's trailer dictionary.
+
+## MIME type
+
+`application/pdf`
+
+## How text is extracted
+
+undms uses the [lopdf](https://docs.rs/lopdf) crate to load and parse PDF files. Text is extracted by iterating over every page in document order and calling lopdf's built-in text extraction, which decodes text objects and joins them into a string. Lines that contain only whitespace are removed, and the remaining lines are joined with newlines.
+
+The `encoding` field of `DocumentMetadata` is always `"utf-8"` for PDF output, regardless of the encoding used internally by the PDF.
+
+## PdfMetadata fields
+
+When extraction succeeds, `metadata.pdf` is populated with a `PdfMetadata` object:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `title` | `string \| undefined` | Value of the PDF `Title` info field |
+| `author` | `string \| undefined` | Value of the PDF `Author` info field |
+| `subject` | `string \| undefined` | Value of the PDF `Subject` info field |
+| `producer` | `string \| undefined` | Value of the PDF `Producer` info field (usually the creating application) |
+| `pageSize` | `PdfPageSize \| undefined` | Width and height of the first page in PDF points |
+| `pageCount` | `number` | Total number of pages in the document |
+
+`PdfPageSize` has two fields:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `width` | `number` | Page width in points (1 point = 1/72 inch) |
+| `height` | `number` | Page height in points (1 point = 1/72 inch) |
+
+Page size is read from the `MediaBox` of the first page, falling back to `CropBox` if `MediaBox` is absent. If neither is present, `pageSize` is `undefined`.
+
+## Examples
+
+### Extracting a PDF
+
+```typescript
+import { extract } from 'undms';
+import { readFileSync } from 'node:fs';
+
+const results = extract([
+  {
+    name: 'contract.pdf',
+    size: 0,
+    type: 'application/pdf',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: readFileSync('contract.pdf'),
+  },
+]);
+
+const doc = results[0].documents[0];
+
+console.log(doc.content);
+// "SERVICE AGREEMENT\nThis agreement is entered into..."
+
+const pdf = doc.metadata?.pdf;
+console.log(pdf?.title);     // "Service Agreement"
+console.log(pdf?.author);    // "Legal Department"
+console.log(pdf?.subject);   // "Contract"
+console.log(pdf?.producer);  // "Adobe Acrobat 23.0"
+console.log(pdf?.pageCount); // e.g. 8
+```
+
+### Accessing page size
+
+```typescript
+const pdf = doc.metadata?.pdf;
+
+if (pdf?.pageSize) {
+  const { width, height } = pdf.pageSize;
+
+  // Convert points to inches (1 inch = 72 points)
+  const widthIn = (width / 72).toFixed(2);
+  const heightIn = (height / 72).toFixed(2);
+
+  console.log(`Page size: ${widthIn}" × ${heightIn}"`);
+  // "Page size: 8.50" × 11.00"" for US Letter
+}
+```
+
+<Warning>
+  Image-based PDFs (scanned documents where every page is a raster image) will return an empty `content` string. OCR is not applied to PDF files — only `image/*` files receive OCR processing. If you need text from scanned PDFs, export the pages as images first.
+</Warning>
+
+<Note>
+  The `title`, `author`, `subject`, and `producer` fields are read from the PDF info dictionary. Not all PDF files include these fields; the values will be `undefined` when absent.
+</Note>

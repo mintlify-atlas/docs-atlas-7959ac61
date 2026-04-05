@@ -1,0 +1,38 @@
+---
+title: "Supported Formats"
+description: "All file formats supported by undms for text and metadata extraction"
+---
+
+undms can extract text and structured metadata from six broad categories of file formats. Documents are automatically routed to the correct handler based on their MIME type. Unsupported MIME types return empty content with an `encoding` of `application/octet-stream`.
+
+## Format summary
+
+| Format | MIME type | Extracted content | Metadata available |
+| --- | --- | --- | --- |
+| Plain text | `text/*`, `application/json`, `application/xml`, and others | Full text content | Line, word, character counts |
+| DOCX | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` | Text from paragraphs (table cell text not extracted) | Paragraph, table, image, hyperlink counts |
+| XLSX | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` | Cell text content from all sheets | Sheet names, row/column/cell counts |
+| PPTX | `application/vnd.openxmlformats-officedocument.presentationml.presentation` | Text from all slides | Title, author, subject, slide count |
+| PDF | `application/pdf` | Plain text from all pages | Title, author, subject, producer, page size, page count |
+| Images | `image/jpeg`, `image/jpg`, `image/png`, `image/gif`, `image/bmp`, `image/tiff`, `image/webp` | OCR text | EXIF camera data, GPS location, dimensions |
+
+<Note>
+  When a document's MIME type is not supported, `extract` returns an empty `content` string and sets `encoding` to `application/octet-stream`. No error is raised for unsupported formats.
+</Note>
+
+## Format pages
+
+<CardGroup cols={2}>
+  <Card title="Plain text" icon="file-lines" href="/formats/text">
+    `text/*`, `application/json`, `application/xml`, and other text-based MIME types. Includes automatic character encoding detection.
+  </Card>
+  <Card title="Office documents" icon="file-word" href="/formats/office-documents">
+    DOCX, XLSX, and PPTX files. Each format provides rich structural metadata alongside extracted text.
+  </Card>
+  <Card title="PDF" icon="file-pdf" href="/formats/pdf">
+    `application/pdf` files. Extracts text from all pages and reads document info fields. Image-based PDFs return empty content.
+  </Card>
+  <Card title="Images" icon="image" href="/formats/images">
+    Six raster image formats. On-device OCR with no network dependency, plus EXIF camera and GPS metadata.
+  </Card>
+</CardGroup>

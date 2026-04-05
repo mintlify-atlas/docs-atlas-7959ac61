@@ -1,0 +1,173 @@
+---
+title: "OCR for Images"
+description: "Extract text from images using on-device optical character recognition"
+---
+
+undms can extract text from image files using optical character recognition (OCR). Inference runs entirely on-device — no internet connection or external service is required.
+
+## Supported formats
+
+| MIME type | Format |
+|---|---|
+| `image/jpeg` / `image/jpg` | JPEG / JPG |
+| `image/png` | PNG |
+| `image/gif` | GIF |
+| `image/bmp` | BMP |
+| `image/tiff` | TIFF |
+| `image/webp` | WebP |
+
+## How OCR works in undms
+
+The OCR pipeline uses the [ocrs](https://github.com/robertknight/ocrs) crate with [rten](https://github.com/robertknight/rten) for neural network inference. Two model files are compiled directly into the native addon at build time:
+
+- `text-detection-model.rten` — locates text regions in the image
+- `text-recognition-model.rten` — transcribes each detected region into characters
+
+The OCR engine is initialized lazily on the first image processed, then reused for subsequent images.
+
+<Note>
+  Both models are bundled with the package. You do not need to download or configure anything separately.
+</Note>
+
+## Extracting text from images
+
+Pass image files to `extract()` the same way you would any other document:
+
+```typescript
+import fs from 'node:fs';
+import { extract } from 'undms';
+
+const imageBuffer = fs.readFileSync('./document-scan.jpg');
+
+const groups = extract([
+  {
+    name: 'document-scan.jpg',
+    size: imageBuffer.byteLength,
+    type: 'image/jpeg',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: imageBuffer,
+  },
+]);
+
+const imageGroup = groups.find((g) => g.mimeType === 'image/jpeg');
+const doc = imageGroup?.documents[0];
+
+if (doc?.error) {
+  console.error('OCR failed:', doc.error);
+} else {
+  console.log('Extracted text:', doc?.content);
+}
+```
+
+<Tip>
+  Pass multiple images in a single `extract()` call to process them in parallel. The Rust runtime distributes work across CPU cores — one call with ten images is faster than ten calls with one image each.
+</Tip>
+
+## ImageMetadata
+
+When extraction succeeds, `doc.metadata?.image` contains an `ImageMetadata` object:
+
+```typescript
+const imageMeta = doc?.metadata?.image;
+
+if (imageMeta) {
+  // dimensions
+  console.log(`Width:  ${imageMeta.width}px`);
+  console.log(`Height: ${imageMeta.height}px`);
+  console.log(`Format: ${imageMeta.format ?? 'unknown'}`);
+
+  // EXIF camera info
+  console.log(`Camera make:  ${imageMeta.cameraMake ?? '(not available)'}`);
+  console.log(`Camera model: ${imageMeta.cameraModel ?? '(not available)'}`);
+  console.log(`Captured at:  ${imageMeta.datetimeOriginal ?? '(not available)'}`);
+
+  // GPS location from EXIF
+  const { latitude, longitude } = imageMeta.location;
+  if (latitude !== undefined && longitude !== undefined) {
+    console.log(`Location: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`);
+  } else {
+    console.log('Location: not available');
+  }
+}
+```
+
+### ImageMetadata fields
+
+| Field | Type | Description |
+|---|---|---|
+| `width` | `number` | Image width in pixels |
+| `height` | `number` | Image height in pixels |
+| `format` | `string \| undefined` | Detected format string, e.g. `"jpeg"`, `"png"` |
+| `cameraMake` | `string \| undefined` | Camera manufacturer from EXIF (e.g. `"Apple"`) |
+| `cameraModel` | `string \| undefined` | Camera model from EXIF (e.g. `"iPhone 15 Pro"`) |
+| `datetimeOriginal` | `string \| undefined` | Capture timestamp from EXIF, e.g. `"2024:06:01 14:32:00"` |
+| `location.latitude` | `number \| undefined` | GPS latitude in decimal degrees |
+| `location.longitude` | `number \| undefined` | GPS longitude in decimal degrees |
+
+## Batch OCR example
+
+```typescript
+import fs from 'node:fs';
+import path from 'node:path';
+import { extract } from 'undms';
+
+const imageDir = './scans';
+const imageFiles = fs.readdirSync(imageDir).filter((f) => /\.(jpg|jpeg|png|webp)$/i.test(f));
+
+const documents = imageFiles.map((filename) => {
+  const buffer = fs.readFileSync(path.join(imageDir, filename));
+  const ext = path.extname(filename).slice(1).toLowerCase();
+  const mimeType = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+
+  return {
+    name: filename,
+    size: buffer.byteLength,
+    type: mimeType,
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer,
+  };
+});
+
+// All images are OCR'd in parallel
+const groups = extract(documents);
+
+for (const group of groups) {
+  for (const doc of group.documents) {
+    if (doc.error) {
+      console.error(`[${doc.name}] OCR error: ${doc.error}`);
+      continue;
+    }
+
+    const words = doc.content.trim().split(/\s+/).filter(Boolean).length;
+    const dims = doc.metadata?.image
+      ? `${doc.metadata.image.width}×${doc.metadata.image.height}`
+      : 'unknown';
+
+    console.log(`[${doc.name}] ${dims} — ${words} words in ${doc.processingTime.toFixed(0)} ms`);
+  }
+}
+```
+
+## Limitations
+
+<AccordionGroup>
+  <Accordion title="OCR is slower than text extraction">
+    Neural network inference takes significantly longer than parsing a text or Office file. Large, high-resolution images require the most time.
+
+    If processing speed is critical, resize images to a reasonable resolution before passing them to `extract()`. The internal pipeline already upscales small images (shortest edge below 1,600 px) to improve recognition quality, so very small images are handled automatically.
+  </Accordion>
+
+  <Accordion title="EXIF data is not always present">
+    The `location`, `cameraMake`, `cameraModel`, and `datetimeOriginal` fields come from EXIF metadata embedded in JPEG files. Screenshots, graphics, and images stripped of metadata will have `undefined` for these fields. The `location` object itself is always present, but `latitude` and `longitude` may both be `undefined`.
+  </Accordion>
+
+  <Accordion title="OCR quality depends on image clarity">
+    Blurry, low-contrast, or very small text may not be recognized correctly. The pipeline applies grayscale conversion and contrast boosting as fallback passes to improve results, but image quality is the primary factor.
+  </Accordion>
+
+  <Accordion title="Image-based PDFs are not OCR'd">
+    undms applies OCR only to files with an `image/*` MIME type. PDFs that consist entirely of scanned pages (no embedded text layer) will return empty `content`. To extract text from scanned PDFs, convert the pages to images first and pass them as `image/jpeg` or `image/png` documents.
+  </Accordion>
+</AccordionGroup>

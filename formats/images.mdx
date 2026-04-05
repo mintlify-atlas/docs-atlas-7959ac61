@@ -1,0 +1,145 @@
+---
+title: "Images"
+description: "Extract OCR text and EXIF metadata from image files"
+---
+
+The image handler runs on-device optical character recognition (OCR) on raster images and reads EXIF metadata including camera information and GPS coordinates.
+
+## Supported MIME types
+
+- `image/jpeg` / `image/jpg`
+- `image/png`
+- `image/gif`
+- `image/bmp`
+- `image/tiff`
+- `image/webp`
+
+## OCR engine
+
+Text is extracted using the [ocrs](https://docs.rs/ocrs) crate with [rten](https://docs.rs/rten) for model inference. Two model files are compiled directly into the native addon:
+
+| File | Purpose |
+| --- | --- |
+| `text-detection-model.rten` | Locates regions of text in the image |
+| `text-recognition-model.rten` | Reads the characters within each detected region |
+
+OCR runs entirely on the local CPU — no network request is made and no data leaves the process.
+
+The engine tries up to five candidate passes per image to maximise text yield:
+
+1. Original image
+2. Grayscale conversion
+3. Grayscale with contrast boost
+4. Upscaled original (for images smaller than 1600 px on the longest edge)
+5. Upscaled and contrast-boosted grayscale
+
+The pass that produces the highest-scoring result is used.
+
+## ImageMetadata fields
+
+When extraction succeeds, `metadata.image` is populated with an `ImageMetadata` object:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `width` | `number` | Image width in pixels |
+| `height` | `number` | Image height in pixels |
+| `format` | `string \| undefined` | Image format name (e.g. `"jpeg"`, `"png"`) |
+| `cameraMake` | `string \| undefined` | Camera manufacturer from EXIF tag 0x010F |
+| `cameraModel` | `string \| undefined` | Camera model name from EXIF tag 0x0110 |
+| `datetimeOriginal` | `string \| undefined` | Original capture datetime from EXIF tag 0x9003 |
+| `location` | `ImageLocation` | GPS coordinates object (always present, fields may be `undefined`) |
+
+`ImageLocation` has two optional fields:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `latitude` | `number \| undefined` | Decimal degrees latitude (negative = south) |
+| `longitude` | `number \| undefined` | Decimal degrees longitude (negative = west) |
+
+<Note>
+  The `location` object is always present in `ImageMetadata`, but `latitude` and `longitude` will be `undefined` when the image does not contain GPS EXIF data. Always check the individual fields before using them.
+</Note>
+
+## Examples
+
+### Extracting an image and reading EXIF data
+
+```typescript
+import { extract } from 'undms';
+import { readFileSync } from 'node:fs';
+
+const results = extract([
+  {
+    name: 'photo.jpg',
+    size: 0,
+    type: 'image/jpeg',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: readFileSync('photo.jpg'),
+  },
+]);
+
+const doc = results[0].documents[0];
+
+// OCR result
+console.log(doc.content);
+// "OPEN DAILY 9AM – 6PM\nWelcome to the park"
+
+const image = doc.metadata?.image;
+
+// Dimensions
+console.log(image?.width);  // e.g. 4032
+console.log(image?.height); // e.g. 3024
+console.log(image?.format); // "jpeg"
+
+// Camera info
+console.log(image?.cameraMake);        // "Apple"
+console.log(image?.cameraModel);       // "iPhone 15 Pro"
+console.log(image?.datetimeOriginal);  // "2025:03:14 10:22:05"
+
+// GPS location
+const { latitude, longitude } = image?.location ?? {};
+if (latitude !== undefined && longitude !== undefined) {
+  console.log(`Location: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
+  // "Location: 48.85837, 2.29450"
+}
+```
+
+### Using OCR output in similarity comparison
+
+```typescript
+import { computeDocumentSimilarity } from 'undms';
+import { readFileSync } from 'node:fs';
+
+const results = computeDocumentSimilarity(
+  [
+    {
+      name: 'sign.png',
+      size: 0,
+      type: 'image/png',
+      lastModified: Date.now(),
+      webkitRelativePath: '',
+      buffer: readFileSync('sign.png'),
+    },
+  ],
+  ['No entry', 'Speed limit 30', 'Welcome to the city'],
+  50,
+  'hybrid',
+);
+
+const doc = results[0].documents[0];
+
+for (const match of doc.similarityMatches) {
+  console.log(
+    `Reference ${match.referenceIndex}: ${match.similarityPercentage.toFixed(1)}%`
+  );
+}
+```
+
+## Performance note
+
+<Warning>
+  OCR is significantly slower than other extraction methods because it runs a neural network inference pipeline on the CPU. Large, high-resolution images will noticeably increase processing time. Consider resizing images to a reasonable resolution (for example, 1600 px on the longest edge) before passing them to undms if throughput is a concern.
+</Warning>
+
+EXIF metadata extraction does not depend on the OCR engine and has negligible overhead even on large images.

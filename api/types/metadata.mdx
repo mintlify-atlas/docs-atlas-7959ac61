@@ -1,0 +1,230 @@
+---
+title: "Metadata Types"
+description: "Format-specific metadata types returned after document extraction"
+---
+
+## MetadataPayload
+
+`MetadataPayload` is the container for format-specific metadata attached to a `DocumentMetadata` result. Exactly one field is populated depending on the MIME type of the extracted document; all other fields are `undefined`.
+
+```typescript
+interface MetadataPayload {
+  text?: TextMetadata
+  docx?: DocxMetadata
+  xlsx?: XlsxMetadata
+  pptx?: PptxMetadata
+  pdf?: PdfMetadata
+  image?: ImageMetadata
+}
+```
+
+<ResponseField name="text" type="TextMetadata">
+  Set for `text/*`, `application/json`, `application/xml`, and other text-family MIME types.
+
+  <Expandable title="TextMetadata properties">
+    <ResponseField name="lineCount" type="number">
+      Total number of lines in the document.
+    </ResponseField>
+    <ResponseField name="wordCount" type="number">
+      Total number of whitespace-delimited words.
+    </ResponseField>
+    <ResponseField name="characterCount" type="number">
+      Total character count including whitespace.
+    </ResponseField>
+    <ResponseField name="nonWhitespaceCharacterCount" type="number">
+      Character count excluding whitespace characters.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="docx" type="DocxMetadata">
+  Set for `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (`.docx`) files.
+
+  <Expandable title="DocxMetadata properties">
+    <ResponseField name="paragraphCount" type="number">
+      Number of paragraphs in the document body.
+    </ResponseField>
+    <ResponseField name="tableCount" type="number">
+      Number of tables found in the document.
+    </ResponseField>
+    <ResponseField name="imageCount" type="number">
+      Number of embedded images.
+    </ResponseField>
+    <ResponseField name="hyperlinkCount" type="number">
+      Number of hyperlinks in the document.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="xlsx" type="XlsxMetadata">
+  Set for `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (`.xlsx`) files.
+
+  <Expandable title="XlsxMetadata properties">
+    <ResponseField name="sheetCount" type="number">
+      Number of sheets in the workbook.
+    </ResponseField>
+    <ResponseField name="sheetNames" type="Array<string>">
+      Ordered list of sheet names.
+    </ResponseField>
+    <ResponseField name="rowCount" type="number">
+      Total number of rows across all sheets.
+    </ResponseField>
+    <ResponseField name="columnCount" type="number">
+      Maximum number of non-empty cells in any single row across all sheets.
+    </ResponseField>
+    <ResponseField name="cellCount" type="number">
+      Total number of non-empty cells across all sheets.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="pptx" type="PptxMetadata">
+  Set for `application/vnd.openxmlformats-officedocument.presentationml.presentation` (`.pptx`) files.
+
+  <Expandable title="PptxMetadata properties">
+    <ResponseField name="title" type="string">
+      Presentation title from document properties. May be absent if not set.
+    </ResponseField>
+    <ResponseField name="author" type="string">
+      Author from document properties. May be absent if not set.
+    </ResponseField>
+    <ResponseField name="subject" type="string">
+      Subject from document properties. May be absent if not set.
+    </ResponseField>
+    <ResponseField name="slideCount" type="number">
+      Total number of slides in the presentation.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="pdf" type="PdfMetadata">
+  Set for `application/pdf` files.
+
+  <Expandable title="PdfMetadata properties">
+    <ResponseField name="title" type="string">
+      Document title from PDF metadata. May be absent if not embedded.
+    </ResponseField>
+    <ResponseField name="author" type="string">
+      Document author from PDF metadata. May be absent if not embedded.
+    </ResponseField>
+    <ResponseField name="subject" type="string">
+      Document subject from PDF metadata. May be absent if not embedded.
+    </ResponseField>
+    <ResponseField name="producer" type="string">
+      PDF producer application (e.g. `"Adobe Acrobat 23.0"`). May be absent if not embedded.
+    </ResponseField>
+    <ResponseField name="pageSize" type="PdfPageSize">
+      Dimensions of the first page in PDF points (1 pt = 1/72 inch). May be absent for malformed PDFs.
+
+      <Expandable title="PdfPageSize properties">
+        <ResponseField name="width" type="number">
+          Page width in PDF points.
+        </ResponseField>
+        <ResponseField name="height" type="number">
+          Page height in PDF points.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="pageCount" type="number">
+      Total number of pages in the document.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="image" type="ImageMetadata">
+  Set for image MIME types: `image/jpeg`, `image/jpg`, `image/png`, `image/gif`, `image/bmp`, `image/tiff`, `image/webp`.
+
+  <Expandable title="ImageMetadata properties">
+    <ResponseField name="width" type="number">
+      Image width in pixels.
+    </ResponseField>
+    <ResponseField name="height" type="number">
+      Image height in pixels.
+    </ResponseField>
+    <ResponseField name="format" type="string">
+      Image format string (e.g. `"jpeg"`, `"png"`). May be absent if undetectable.
+    </ResponseField>
+    <ResponseField name="cameraMake" type="string">
+      Camera manufacturer from EXIF data. May be absent if not present in the image.
+    </ResponseField>
+    <ResponseField name="cameraModel" type="string">
+      Camera model from EXIF data. May be absent if not present in the image.
+    </ResponseField>
+    <ResponseField name="datetimeOriginal" type="string">
+      Original capture date and time from EXIF data, as a string. May be absent if not present in the image.
+    </ResponseField>
+    <ResponseField name="location" type="ImageLocation">
+      GPS location from EXIF data. The object is always present, but individual coordinate fields may be absent if GPS data was not recorded.
+
+      <Expandable title="ImageLocation properties">
+        <ResponseField name="latitude" type="number">
+          GPS latitude in decimal degrees. Absent when GPS data is not available.
+        </ResponseField>
+        <ResponseField name="longitude" type="number">
+          GPS longitude in decimal degrees. Absent when GPS data is not available.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+## Example
+
+```typescript
+import { extract } from 'undms'
+import type { MetadataPayload } from 'undms'
+
+function describeMetadata(payload: MetadataPayload): string {
+  // Discriminate by which field is set
+  if (payload.text) {
+    return `Text: ${payload.text.wordCount} words, ${payload.text.lineCount} lines`
+  }
+
+  if (payload.docx) {
+    return `DOCX: ${payload.docx.paragraphCount} paragraphs, ${payload.docx.tableCount} tables`
+  }
+
+  if (payload.xlsx) {
+    const names = payload.xlsx.sheetNames.join(', ')
+    return `XLSX: ${payload.xlsx.sheetCount} sheets (${names}), ${payload.xlsx.cellCount} cells`
+  }
+
+  if (payload.pptx) {
+    return `PPTX: ${payload.pptx.slideCount} slides — "${payload.pptx.title ?? 'untitled'}"`
+  }
+
+  if (payload.pdf) {
+    const size = payload.pdf.pageSize
+      ? `${payload.pdf.pageSize.width}×${payload.pdf.pageSize.height} pt`
+      : 'unknown size'
+    return `PDF: ${payload.pdf.pageCount} pages, ${size}`
+  }
+
+  if (payload.image) {
+    const { width, height, format, location } = payload.image
+    const gps =
+      location.latitude !== undefined && location.longitude !== undefined
+        ? `${location.latitude}, ${location.longitude}`
+        : 'no GPS'
+    return `Image: ${width}×${height} ${format ?? ''} — ${gps}`
+  }
+
+  return 'no metadata'
+}
+
+const groups = extract([/* ... your documents ... */])
+
+for (const group of groups) {
+  for (const doc of group.documents) {
+    if (doc.metadata) {
+      console.log(doc.name, '—', describeMetadata(doc.metadata))
+    }
+  }
+}
+```
+
+<Note>
+  Only one field in `MetadataPayload` will be set per document. Use optional chaining (`payload.pdf?.pageCount`) or explicit `if` guards to safely access the correct subtype.
+</Note>

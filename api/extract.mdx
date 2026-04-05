@@ -1,0 +1,121 @@
+---
+title: "extract()"
+description: "Extract text and metadata from documents grouped by MIME type"
+---
+
+## Signature
+
+```typescript
+extract(documents: Array<Document>): Array<GroupedDocuments>
+```
+
+## Import
+
+```typescript
+import { extract } from 'undms';
+```
+
+## Parameters
+
+<ParamField path="documents" type="Array<Document>" required>
+  Array of `Document` objects to process. Each document must include a `name`, `type` (MIME type), and `buffer` containing the raw file bytes.
+</ParamField>
+
+## Returns
+
+`Array<GroupedDocuments>` — an array of objects, each representing a MIME type group. Every group contains a `mimeType` string and a `documents` array of `DocumentMetadata` results.
+
+<ResponseField name="mimeType" type="string">
+  The MIME type shared by all documents in this group (e.g. `text/plain`, `application/pdf`).
+</ResponseField>
+
+<ResponseField name="documents" type="Array<DocumentMetadata>">
+  Extracted results for each document in the group.
+
+  <Expandable title="DocumentMetadata properties">
+    <ResponseField name="name" type="string">
+      Original file name passed in the input `Document`.
+    </ResponseField>
+    <ResponseField name="size" type="number">
+      File size in bytes.
+    </ResponseField>
+    <ResponseField name="processingTime" type="number">
+      Extraction time in milliseconds.
+    </ResponseField>
+    <ResponseField name="encoding" type="string">
+      Detected encoding. Falls back to `application/octet-stream` for unsupported types.
+    </ResponseField>
+    <ResponseField name="content" type="string">
+      Extracted plain text. Empty when the MIME type is unsupported or extraction fails.
+    </ResponseField>
+    <ResponseField name="metadata" type="MetadataPayload | undefined">
+      Format-specific metadata when available (e.g. page count for PDFs, EXIF data for images).
+    </ResponseField>
+    <ResponseField name="error" type="string | undefined">
+      Extraction error message. Present only when extraction fails; errors are never thrown.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Behavior
+
+- Documents are grouped by their `type` (MIME type) field before processing begins.
+- Within each MIME type group, a handler is selected based on the MIME type.
+- Groups are processed **in parallel** using [Rayon](https://github.com/rayon-rs/rayon), the Rust data-parallelism library.
+- Unsupported MIME types return empty `content` with `application/octet-stream` encoding.
+- Extraction errors are captured in the `error` field — they are never thrown as exceptions.
+
+<Tip>
+  Pass all documents in a single `extract()` call to take full advantage of parallel processing across MIME type groups.
+</Tip>
+
+## Example
+
+```typescript
+import { extract } from 'undms';
+import { readFileSync } from 'node:fs';
+
+const result = extract([
+  {
+    name: 'note.txt',
+    size: 12,
+    type: 'text/plain',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: Buffer.from('hello world!'),
+  },
+  {
+    name: 'report.pdf',
+    size: 204800,
+    type: 'application/pdf',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: readFileSync('./report.pdf'),
+  },
+]);
+
+for (const group of result) {
+  console.log(`MIME type: ${group.mimeType}`);
+  for (const doc of group.documents) {
+    if (doc.error) {
+      console.error(`  ${doc.name}: extraction failed — ${doc.error}`);
+    } else {
+      console.log(`  ${doc.name}: ${doc.content.slice(0, 80)}`);
+    }
+  }
+}
+```
+
+## Related types
+
+<CardGroup cols={3}>
+  <Card title="Document" icon="file" href="/api/types/document">
+    Input document interface
+  </Card>
+  <Card title="GroupedDocuments" icon="layer-group" href="/api/types/document">
+    Return type with MIME grouping
+  </Card>
+  <Card title="DocumentMetadata" icon="tag" href="/api/types/document">
+    Per-document extraction result
+  </Card>
+</CardGroup>

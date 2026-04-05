@@ -1,97 +1,99 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: undms
+description: High-performance document text and metadata extraction library with similarity comparison, built with napi-rs for Node.js and Bun.
 ---
 
-## Setting up
+Extract text and metadata from PDF, DOCX, XLSX, PPTX, plain text, and image files — then compare documents using built-in similarity algorithms. undms is a native Node.js addon written in Rust for maximum throughput.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get up and running with undms in minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="API Reference" icon="code" href="/api/extract">
+    Explore the full API — functions, types, and return values
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Supported Formats" icon="file" href="/formats/overview">
+    PDF, DOCX, XLSX, PPTX, images, and plain text
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Similarity Comparison" icon="scale-balanced" href="/guides/similarity-comparison">
+    Compare documents using Jaccard, N-gram, Levenshtein, or Hybrid algorithms
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Why undms?
 
-Everything you need to create world-class documentation.
+undms processes documents in parallel using Rust's Rayon library, delivering fast extraction times even when handling many files at once. The native addon integrates directly into Node.js and Bun without spawning subprocesses or making network calls.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={3}>
+  <Card title="Multi-format" icon="layer-group">
+    Extract from 6 document formats with a single unified API
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Similarity algorithms" icon="arrows-left-right-to-line">
+    Four built-in algorithms for flexible text comparison
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Rich metadata" icon="tags">
+    EXIF data, PDF properties, DOCX stats, and more
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="OCR support" icon="eye">
+    Extract text from images using on-device OCR
   </Card>
-</Columns>
+  <Card title="TypeScript" icon="brackets-curly">
+    Full type definitions included — no `@types` package needed
+  </Card>
+  <Card title="Cross-platform" icon="computer">
+    Native binaries for Windows, macOS, and Linux
+  </Card>
+</CardGroup>
 
-## Need inspiration?
+## Installation
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CodeGroup>
+
+```bash npm
+npm install undms
+```
+
+```bash pnpm
+pnpm add undms
+```
+
+```bash yarn
+yarn add undms
+```
+
+</CodeGroup>
+
+## Quick example
+
+```typescript
+import { extract } from 'undms';
+
+const result = extract([
+  {
+    name: 'report.pdf',
+    size: 2048,
+    type: 'application/pdf',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: Buffer.from(pdfBytes),
+  },
+]);
+
+console.log(result[0].documents[0].content);
+// → extracted plain text from the PDF
+```
+
+<Steps>
+  <Step title="Install the package">
+    Add undms to your project using your preferred package manager.
+  </Step>
+  <Step title="Prepare your documents">
+    Build `Document` objects with a `name`, MIME `type`, and `buffer` for each file you want to process.
+  </Step>
+  <Step title="Call extract()">
+    Pass your document array to `extract()`. Results are grouped by MIME type and returned synchronously.
+  </Step>
+  <Step title="Access content and metadata">
+    Each result has a `content` string (extracted text) and an optional `metadata` object with format-specific fields.
+  </Step>
+</Steps>

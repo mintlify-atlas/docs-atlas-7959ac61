@@ -1,0 +1,104 @@
+---
+title: "computeTextSimilarity()"
+description: "Compute similarity between plain text and reference texts"
+---
+
+## Signature
+
+```typescript
+computeTextSimilarity(
+  sourceText: string,
+  referenceTexts: Array<string>,
+  similarityThreshold?: number | null,
+  similarityMethod?: string | null
+): Array<SimilarityMatch>
+```
+
+## Import
+
+```typescript
+import { computeTextSimilarity } from 'undms';
+```
+
+## Parameters
+
+<ParamField path="sourceText" type="string" required>
+  The source text to compare against each entry in `referenceTexts`.
+</ParamField>
+
+<ParamField path="referenceTexts" type="Array<string>" required>
+  Candidate reference texts. The position of each string in this array is reflected by the `referenceIndex` value in returned matches.
+</ParamField>
+
+<ParamField path="similarityThreshold" type="number" default="30">
+  Minimum similarity score (0–100) required for a match to be included. Matches below this threshold are omitted. Defaults to `30` when omitted or `null`.
+</ParamField>
+
+<ParamField path="similarityMethod" type="string" default="hybrid">
+  Similarity algorithm to use. One of `jaccard`, `ngram`, `levenshtein`, or `hybrid`. Defaults to `hybrid` when omitted, `null`, or an unrecognized value.
+</ParamField>
+
+## Returns
+
+`Array<SimilarityMatch>` — a list of matches for reference texts that meet the threshold.
+
+<ResponseField name="referenceIndex" type="number">
+  Zero-based index of the matching reference text in the `referenceTexts` array.
+</ResponseField>
+
+<ResponseField name="similarityPercentage" type="number">
+  Final similarity score from 0–100.
+</ResponseField>
+
+## How it differs from `computeDocumentSimilarity()`
+
+`computeTextSimilarity()` works directly on plain text strings — no file reading, MIME detection, or format-specific extraction takes place. Use it when you already have text in memory, such as content you extracted yourself or strings generated programmatically.
+
+[`computeDocumentSimilarity()`](/api/compute-document-similarity) accepts raw file buffers, extracts their content, and then runs the same scoring logic.
+
+## How scoring works
+
+The same 80/20 weighted blend applies here:
+
+- **80% — content similarity**: computed between `sourceText` and each reference text using the selected algorithm.
+- **20% — text metadata similarity**: computed from `TextMetadata` derived from both the source and reference strings (line count, word count, character count, and non-whitespace character count).
+
+## Similarity methods
+
+| Method | Description |
+| --- | --- |
+| `jaccard` | Set-based similarity using the Jaccard index over word tokens |
+| `ngram` | N-gram token matching (default: trigrams) |
+| `levenshtein` | Edit distance-based similarity |
+| `hybrid` | Weighted combination of all three methods (default) |
+
+## Example
+
+```typescript
+import { computeTextSimilarity } from 'undms';
+
+const matches = computeTextSimilarity(
+  'alpha beta gamma',
+  ['alpha beta gamma', 'different text'],
+  80,       // only include matches with score >= 80
+  'jaccard',
+);
+
+for (const match of matches) {
+  console.log(
+    `reference[${match.referenceIndex}] — ${match.similarityPercentage.toFixed(1)}%`
+  );
+}
+// reference[0] — 100.0%
+```
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="computeDocumentSimilarity()" icon="file-magnifying-glass" href="/api/compute-document-similarity">
+    Extract documents and compute similarity in one call
+  </Card>
+  <Card title="SimilarityMatch type" icon="percent" href="/api/types/similarity">
+    Similarity result structure
+  </Card>
+</CardGroup>

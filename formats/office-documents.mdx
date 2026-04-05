@@ -1,0 +1,184 @@
+---
+title: "Office documents"
+description: "Extract text and metadata from DOCX, XLSX, and PPTX files"
+---
+
+undms supports the three main Open XML office formats. Each format has a dedicated handler that extracts text content alongside format-specific structural metadata.
+
+<Tabs>
+  <Tab title="DOCX">
+    ## DOCX
+
+    **MIME types:** `application/vnd.openxmlformats-officedocument.wordprocessingml.document`, `application/docx`
+
+    The DOCX handler uses the [docx-rs](https://docs.rs/docx-rs) crate to parse Word Open XML documents.
+
+    ### What is extracted
+
+    Text is collected from paragraph elements in the document body. All text runs inside each paragraph are concatenated, with a newline appended after each paragraph. The result is a single plain-text string with paragraph boundaries preserved as newlines.
+
+    <Note>
+      Only top-level paragraph elements are included. Text inside table cells is **not** extracted. The `tableCount` field counts table elements, but their cell content does not appear in `content`.
+    </Note>
+
+    ### DocxMetadata fields
+
+    When extraction succeeds, `metadata.docx` is populated with a `DocxMetadata` object:
+
+    | Field | Type | Description |
+    | --- | --- | --- |
+    | `paragraphCount` | `number` | Total number of paragraph elements in the document body |
+    | `tableCount` | `number` | Total number of table elements in the document body |
+    | `imageCount` | `number` | Number of inline drawing images |
+    | `hyperlinkCount` | `number` | Number of hyperlink elements across all paragraphs |
+
+    ### Example
+
+    ```typescript
+    import { extract } from 'undms';
+    import { readFileSync } from 'node:fs';
+
+    const results = extract([
+      {
+        name: 'report.docx',
+        size: 0,
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        lastModified: Date.now(),
+        webkitRelativePath: '',
+        buffer: readFileSync('report.docx'),
+      },
+    ]);
+
+    const doc = results[0].documents[0];
+
+    console.log(doc.content);
+    // "Executive summary\nThis report covers..."
+
+    const docx = doc.metadata?.docx;
+    console.log(docx?.paragraphCount); // e.g. 34
+    console.log(docx?.tableCount);     // e.g. 3
+    console.log(docx?.imageCount);     // e.g. 5
+    console.log(docx?.hyperlinkCount); // e.g. 12
+    ```
+
+    <Note>
+      The `tableCount` field counts top-level table elements in the document body, not individual rows or cells.
+    </Note>
+  </Tab>
+
+  <Tab title="XLSX">
+    ## XLSX
+
+    **MIME types:** `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `application/vnd.ms-excel`, `application/xlsx`
+
+    The XLSX handler uses the [calamine](https://docs.rs/calamine) crate to read Excel Open XML workbooks.
+
+    ### What is extracted
+
+    All sheets in the workbook are read in order. For each sheet, non-empty cells are converted to their string representation and joined with tab characters within each row. Rows are separated by newlines. Sheets are separated by a blank line, with a `Sheet: <name>` header before each sheet's content.
+
+    Only cells with non-empty values are included. Empty rows are omitted entirely.
+
+    ### XlsxMetadata fields
+
+    When extraction succeeds, `metadata.xlsx` is populated with an `XlsxMetadata` object:
+
+    | Field | Type | Description |
+    | --- | --- | --- |
+    | `sheetCount` | `number` | Number of sheets successfully read |
+    | `sheetNames` | `string[]` | Ordered list of sheet names |
+    | `rowCount` | `number` | Total number of non-empty rows across all sheets |
+    | `columnCount` | `number` | Maximum number of non-empty cells in any single row |
+    | `cellCount` | `number` | Total number of non-empty cells across all sheets |
+
+    ### Example
+
+    ```typescript
+    import { extract } from 'undms';
+    import { readFileSync } from 'node:fs';
+
+    const results = extract([
+      {
+        name: 'data.xlsx',
+        size: 0,
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        lastModified: Date.now(),
+        webkitRelativePath: '',
+        buffer: readFileSync('data.xlsx'),
+      },
+    ]);
+
+    const doc = results[0].documents[0];
+
+    console.log(doc.content);
+    // "Sheet: Sales\nQ1\t120000\nQ2\t134000\n\nSheet: Expenses\n..."
+
+    const xlsx = doc.metadata?.xlsx;
+    console.log(xlsx?.sheetCount);          // e.g. 2
+    console.log(xlsx?.sheetNames);          // ["Sales", "Expenses"]
+    console.log(xlsx?.rowCount);            // e.g. 48
+    console.log(xlsx?.columnCount);         // e.g. 6
+    console.log(xlsx?.cellCount);           // e.g. 240
+    ```
+
+    <Tip>
+      `columnCount` is the width of the widest row across all sheets, not the total number of columns in the workbook.
+    </Tip>
+  </Tab>
+
+  <Tab title="PPTX">
+    ## PPTX
+
+    **MIME types:** `application/vnd.openxmlformats-officedocument.presentationml.presentation`, `application/pptx`
+
+    The PPTX handler reads the ZIP archive directly, parsing each slide's XML using [quick-xml](https://docs.rs/quick-xml) and extracting core document properties from `docProps/core.xml`.
+
+    ### What is extracted
+
+    Text nodes inside `<a:t>` elements are collected from each slide in slide-number order. Paragraph boundaries (`<a:p>`) produce newlines in the output. Slides are separated by double newlines in the final `content` string.
+
+    ### PptxMetadata fields
+
+    When extraction succeeds, `metadata.pptx` is populated with a `PptxMetadata` object:
+
+    | Field | Type | Description |
+    | --- | --- | --- |
+    | `title` | `string \| undefined` | Presentation title from `docProps/core.xml`, if present |
+    | `author` | `string \| undefined` | Creator field from `docProps/core.xml`, if present |
+    | `subject` | `string \| undefined` | Subject field from `docProps/core.xml`, if present |
+    | `slideCount` | `number` | Total number of slides in the presentation |
+
+    ### Example
+
+    ```typescript
+    import { extract } from 'undms';
+    import { readFileSync } from 'node:fs';
+
+    const results = extract([
+      {
+        name: 'deck.pptx',
+        size: 0,
+        type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        lastModified: Date.now(),
+        webkitRelativePath: '',
+        buffer: readFileSync('deck.pptx'),
+      },
+    ]);
+
+    const doc = results[0].documents[0];
+
+    console.log(doc.content);
+    // "Introduction\nWelcome to the annual review\n\nAgenda\nQ1 results\nQ2 outlook..."
+
+    const pptx = doc.metadata?.pptx;
+    console.log(pptx?.title);      // "Annual Review 2025"
+    console.log(pptx?.author);     // "Alice Smith"
+    console.log(pptx?.subject);    // undefined (if not set)
+    console.log(pptx?.slideCount); // e.g. 18
+    ```
+
+    <Note>
+      `title`, `author`, and `subject` are read from the core properties file embedded in the PPTX archive. If the presentation was created without filling in those fields, the values will be `undefined`.
+    </Note>
+  </Tab>
+</Tabs>

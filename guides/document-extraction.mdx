@@ -1,0 +1,286 @@
+---
+title: "Document Extraction"
+description: "Extract text and metadata from documents using the extract() function"
+---
+
+`extract()` accepts an array of `Document` objects and returns the results grouped by MIME type. Documents are processed in parallel using Rust's Rayon library — passing all files in a single call is more efficient than calling `extract()` multiple times.
+
+## The Document interface
+
+Each item in the input array must conform to the `Document` interface:
+
+```typescript
+interface Document {
+  name: string;             // file name, e.g. "report.pdf"
+  size: number;             // file size in bytes
+  type: string;             // MIME type, e.g. "application/pdf"
+  lastModified: number;     // Unix timestamp in milliseconds
+  webkitRelativePath: string; // relative path (empty string if not applicable)
+  buffer: Buffer;           // raw file content
+}
+```
+
+## Building documents from files
+
+Read each file into a `Buffer` and construct the `Document` object manually:
+
+```typescript
+import fs from 'node:fs';
+import { extract } from 'undms';
+
+const pdfBuffer = fs.readFileSync('./report.pdf');
+const docxBuffer = fs.readFileSync('./proposal.docx');
+const imageBuffer = fs.readFileSync('./photo.jpg');
+
+const documents = [
+  {
+    name: 'report.pdf',
+    size: pdfBuffer.byteLength,
+    type: 'application/pdf',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: pdfBuffer,
+  },
+  {
+    name: 'proposal.docx',
+    size: docxBuffer.byteLength,
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: docxBuffer,
+  },
+  {
+    name: 'photo.jpg',
+    size: imageBuffer.byteLength,
+    type: 'image/jpeg',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: imageBuffer,
+  },
+];
+```
+
+## Calling extract()
+
+Pass the document array to `extract()`. The function is synchronous and returns once all documents are processed:
+
+```typescript
+const groups = extract(documents);
+```
+
+<Tip>
+  Pass all documents in one `extract()` call. The Rust runtime processes groups in parallel — splitting documents across multiple calls removes that parallelism.
+</Tip>
+
+## Accessing results
+
+`extract()` returns `GroupedDocuments[]`. Each group holds documents that share the same MIME type:
+
+```typescript
+import fs from 'node:fs';
+import { extract } from 'undms';
+
+const files = [
+  { name: 'notes.txt', path: './notes.txt', type: 'text/plain' },
+  { name: 'report.pdf', path: './report.pdf', type: 'application/pdf' },
+  { name: 'data.xlsx', path: './data.xlsx', type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+];
+
+const documents = files.map((file) => {
+  const buffer = fs.readFileSync(file.path);
+  return {
+    name: file.name,
+    size: buffer.byteLength,
+    type: file.type,
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer,
+  };
+});
+
+const groups = extract(documents);
+
+for (const group of groups) {
+  console.log(`MIME type: ${group.mimeType}`);
+
+  for (const doc of group.documents) {
+    console.log(`  ${doc.name}`);
+    console.log(`  content length: ${doc.content.length} chars`);
+    console.log(`  encoding: ${doc.encoding}`);
+    console.log(`  processing time: ${doc.processingTime.toFixed(2)} ms`);
+
+    if (doc.error) {
+      console.error(`  error: ${doc.error}`);
+    }
+  }
+}
+```
+
+## DocumentMetadata fields
+
+Each document in a group is a `DocumentMetadata` object:
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | `string` | File name from the input `Document` |
+| `size` | `number` | File size in bytes |
+| `content` | `string` | Extracted plain text (empty if unsupported or failed) |
+| `encoding` | `string` | Detected character encoding, e.g. `"utf-8"` |
+| `processingTime` | `number` | Extraction time in milliseconds |
+| `metadata` | `MetadataPayload \| undefined` | Format-specific metadata (when available) |
+| `error` | `string \| undefined` | Error message if extraction failed |
+
+## Format-specific metadata
+
+The optional `metadata` field on each result contains a `MetadataPayload` object with format-specific sub-objects. Only the field matching the document's format will be set; all others will be `undefined`.
+
+<AccordionGroup>
+  <Accordion title="Text files — TextMetadata">
+    Available when `doc.metadata?.text` is set. Applies to `text/*`, `application/json`, `application/xml`, and similar MIME types.
+
+    ```typescript
+    const textMeta = doc.metadata?.text;
+    if (textMeta) {
+      console.log(`Lines: ${textMeta.lineCount}`);
+      console.log(`Words: ${textMeta.wordCount}`);
+      console.log(`Characters: ${textMeta.characterCount}`);
+      console.log(`Non-whitespace: ${textMeta.nonWhitespaceCharacterCount}`);
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="DOCX — DocxMetadata">
+    Available when `doc.metadata?.docx` is set.
+
+    ```typescript
+    const docxMeta = doc.metadata?.docx;
+    if (docxMeta) {
+      console.log(`Paragraphs: ${docxMeta.paragraphCount}`);
+      console.log(`Tables: ${docxMeta.tableCount}`);
+      console.log(`Images: ${docxMeta.imageCount}`);
+      console.log(`Hyperlinks: ${docxMeta.hyperlinkCount}`);
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="XLSX — XlsxMetadata">
+    Available when `doc.metadata?.xlsx` is set.
+
+    ```typescript
+    const xlsxMeta = doc.metadata?.xlsx;
+    if (xlsxMeta) {
+      console.log(`Sheets: ${xlsxMeta.sheetCount}`);
+      console.log(`Sheet names: ${xlsxMeta.sheetNames.join(', ')}`);
+      console.log(`Rows: ${xlsxMeta.rowCount}`);
+      console.log(`Columns: ${xlsxMeta.columnCount}`);
+      console.log(`Cells: ${xlsxMeta.cellCount}`);
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="PPTX — PptxMetadata">
+    Available when `doc.metadata?.pptx` is set.
+
+    ```typescript
+    const pptxMeta = doc.metadata?.pptx;
+    if (pptxMeta) {
+      console.log(`Title: ${pptxMeta.title ?? '(none)'}`);
+      console.log(`Author: ${pptxMeta.author ?? '(none)'}`);
+      console.log(`Subject: ${pptxMeta.subject ?? '(none)'}`);
+      console.log(`Slides: ${pptxMeta.slideCount}`);
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="PDF — PdfMetadata">
+    Available when `doc.metadata?.pdf` is set.
+
+    ```typescript
+    const pdfMeta = doc.metadata?.pdf;
+    if (pdfMeta) {
+      console.log(`Title: ${pdfMeta.title ?? '(none)'}`);
+      console.log(`Author: ${pdfMeta.author ?? '(none)'}`);
+      console.log(`Producer: ${pdfMeta.producer ?? '(none)'}`);
+      console.log(`Pages: ${pdfMeta.pageCount}`);
+      if (pdfMeta.pageSize) {
+        console.log(`Page size: ${pdfMeta.pageSize.width} × ${pdfMeta.pageSize.height}`);
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="Images — ImageMetadata">
+    Available when `doc.metadata?.image` is set. Includes EXIF data when present.
+
+    ```typescript
+    const imageMeta = doc.metadata?.image;
+    if (imageMeta) {
+      console.log(`Dimensions: ${imageMeta.width} × ${imageMeta.height}`);
+      console.log(`Format: ${imageMeta.format ?? 'unknown'}`);
+      console.log(`Camera make: ${imageMeta.cameraMake ?? '(none)'}`);
+      console.log(`Camera model: ${imageMeta.cameraModel ?? '(none)'}`);
+      console.log(`Captured: ${imageMeta.datetimeOriginal ?? '(none)'}`);
+
+      const { latitude, longitude } = imageMeta.location;
+      if (latitude !== undefined && longitude !== undefined) {
+        console.log(`Location: ${latitude}, ${longitude}`);
+      }
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Complete example
+
+```typescript
+import fs from 'node:fs';
+import { extract, type GroupedDocuments, type DocumentMetadata } from 'undms';
+
+function buildDocument(name: string, path: string, mimeType: string) {
+  const buffer = fs.readFileSync(path);
+  return {
+    name,
+    size: buffer.byteLength,
+    type: mimeType,
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer,
+  };
+}
+
+const groups = extract([
+  buildDocument('notes.txt', './notes.txt', 'text/plain'),
+  buildDocument('report.pdf', './report.pdf', 'application/pdf'),
+  buildDocument(
+    'data.xlsx',
+    './data.xlsx',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ),
+  buildDocument(
+    'slides.pptx',
+    './slides.pptx',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  ),
+  buildDocument('photo.jpg', './photo.jpg', 'image/jpeg'),
+]);
+
+for (const group of groups) {
+  for (const doc of group.documents) {
+    if (doc.error) {
+      console.error(`[${doc.name}] extraction error: ${doc.error}`);
+      continue;
+    }
+
+    console.log(`[${doc.name}] ${doc.content.length} chars in ${doc.processingTime.toFixed(1)} ms`);
+
+    // format-specific metadata
+    const m = doc.metadata;
+    if (m?.pdf) console.log(`  PDF pages: ${m.pdf.pageCount}`);
+    if (m?.docx) console.log(`  DOCX paragraphs: ${m.docx.paragraphCount}`);
+    if (m?.xlsx) console.log(`  XLSX sheets: ${m.xlsx.sheetCount}`);
+    if (m?.pptx) console.log(`  PPTX slides: ${m.pptx.slideCount}`);
+    if (m?.image) console.log(`  Image: ${m.image.width}×${m.image.height}`);
+    if (m?.text) console.log(`  Words: ${m.text.wordCount}`);
+  }
+}
+```

@@ -1,0 +1,89 @@
+---
+title: "Installation"
+description: "Install undms in your Node.js or Bun project"
+---
+
+## Requirements
+
+- **Node.js** 20 or later (as specified in the package `engines` field)
+- **Bun** latest stable is also supported
+
+## Install the package
+
+<CodeGroup>
+
+```bash npm
+npm install undms
+```
+
+```bash pnpm
+pnpm add undms
+```
+
+```bash yarn
+yarn add undms
+```
+
+</CodeGroup>
+
+## Native binaries
+
+undms is a native addon. Platform-specific binaries are distributed as optional npm dependencies and are installed automatically by your package manager alongside the main `undms` package.
+
+| Package | Platform |
+| ------- | -------- |
+| `@xcvzmoon/undms-darwin-arm64` | macOS (Apple Silicon) |
+| `@xcvzmoon/undms-darwin-x64` | macOS (Intel) |
+| `@xcvzmoon/undms-linux-arm64-gnu` | Linux arm64 (glibc) |
+| `@xcvzmoon/undms-linux-x64-gnu` | Linux x64 (glibc) |
+| `@xcvzmoon/undms-linux-x64-musl` | Linux x64 (musl / Alpine) |
+| `@xcvzmoon/undms-win32-x64-msvc` | Windows x64 |
+
+You do not need to install these packages manually. The correct binary for your platform is selected at runtime.
+
+## Import the library
+
+undms ships both an ESM build (`index.mjs`) and a CommonJS build (`index.js`). Use whichever module format your project targets.
+
+<CodeGroup>
+
+```typescript ESM (import)
+import { extract, computeDocumentSimilarity, computeTextSimilarity } from 'undms';
+```
+
+```typescript CJS (require)
+const { extract, computeDocumentSimilarity, computeTextSimilarity } = require('undms');
+```
+
+</CodeGroup>
+
+## Supported platforms
+
+| OS | Architecture | libc |
+| -- | ------------ | ---- |
+| macOS | arm64 | — |
+| macOS | x64 | — |
+| Linux | x64 | glibc |
+| Linux | x64 | musl |
+| Linux | arm64 | glibc |
+| Windows | x64 | MSVC |
+
+## Error logging
+
+By default, extraction errors are silenced. To surface them to `stderr` during development, set the `UNDMS_LOG_ERRORS` environment variable before starting your process.
+
+<Note>
+  Set `UNDMS_LOG_ERRORS` to `1`, `true`, `TRUE`, `yes`, or `YES` to print extraction errors to `stderr`. This is useful for debugging unsupported files or malformed inputs, but is not recommended in production.
+</Note>
+
+```bash
+UNDMS_LOG_ERRORS=1 node your-script.js
+```
+
+When enabled, each extraction failure is logged in the form:
+
+```
+Error extracting <filename>: <error message>
+```
+
+The error is also available in the `error` field of the corresponding `DocumentMetadata` object regardless of whether logging is enabled.

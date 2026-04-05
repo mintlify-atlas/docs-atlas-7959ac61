@@ -1,0 +1,180 @@
+---
+title: "Error Handling"
+description: "Understand how undms reports errors and how to handle them"
+---
+
+undms does not throw exceptions for document extraction failures. Instead, errors are captured in the `error` field of the returned `DocumentMetadata` object. This means `extract()` and `computeDocumentSimilarity()` always return a result — your code never needs a `try/catch` around the extraction call itself.
+
+## Checking for extraction errors
+
+After calling `extract()`, inspect the `error` field on each document:
+
+```typescript
+import fs from 'node:fs';
+import { extract } from 'undms';
+
+const buffer = fs.readFileSync('./report.pdf');
+const groups = extract([
+  {
+    name: 'report.pdf',
+    size: buffer.byteLength,
+    type: 'application/pdf',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer,
+  },
+]);
+
+for (const group of groups) {
+  for (const doc of group.documents) {
+    if (doc.error) {
+      console.error(`[${doc.name}] failed: ${doc.error}`);
+    } else {
+      console.log(`[${doc.name}] extracted ${doc.content.length} characters`);
+    }
+  }
+}
+```
+
+## Checking for errors after computeDocumentSimilarity
+
+`computeDocumentSimilarity` returns `GroupedDocumentsWithSimilarity[]`, which has the same `error` field on each document. When extraction fails, `similarityMatches` will be an empty array:
+
+```typescript
+import { computeDocumentSimilarity } from 'undms';
+
+const groups = computeDocumentSimilarity(documents, referenceTexts, 50, 'hybrid');
+
+for (const group of groups) {
+  for (const doc of group.documents) {
+    if (doc.error) {
+      console.error(`[${doc.name}] extraction failed: ${doc.error}`);
+      // doc.similarityMatches is [] when extraction failed
+      continue;
+    }
+
+    if (doc.similarityMatches.length === 0) {
+      console.log(`[${doc.name}] no matches above threshold`);
+    } else {
+      for (const match of doc.similarityMatches) {
+        console.log(
+          `[${doc.name}] reference[${match.referenceIndex}]: ${match.similarityPercentage.toFixed(1)}%`,
+        );
+      }
+    }
+  }
+}
+```
+
+## Unsupported MIME types
+
+When a document's MIME type is not recognized by any handler, undms returns an empty result rather than an error:
+
+- `content` is an empty string `""`
+- `encoding` is set to `"application/octet-stream"`
+- `metadata` is `undefined`
+- `error` is `undefined`
+
+This allows you to process mixed batches of files without failing the whole batch:
+
+```typescript
+const groups = extract([
+  { name: 'report.pdf', type: 'application/pdf', /* ... */ },
+  { name: 'archive.zip', type: 'application/zip', /* ... */ }, // unsupported
+]);
+
+for (const group of groups) {
+  for (const doc of group.documents) {
+    if (doc.encoding === 'application/octet-stream' && !doc.content) {
+      console.warn(`[${doc.name}] unsupported format — no text extracted`);
+    }
+  }
+}
+```
+
+## Logging errors to stderr
+
+Set the `UNDMS_LOG_ERRORS` environment variable to print extraction errors to `stderr` as they occur. This is useful during development or for server-side logging:
+
+```bash
+UNDMS_LOG_ERRORS=1 node server.js
+```
+
+Accepted values: `1`, `true`, `TRUE`, `yes`, `YES`. Any other value (including unset) disables logging.
+
+<Note>
+  `UNDMS_LOG_ERRORS` is read once and cached for the lifetime of the process. Changing it at runtime has no effect.
+</Note>
+
+## Comprehensive error checking
+
+```typescript
+import fs from 'node:fs';
+import { extract } from 'undms';
+
+function buildDocument(name: string, filePath: string, mimeType: string) {
+  const buffer = fs.readFileSync(filePath);
+  return {
+    name,
+    size: buffer.byteLength,
+    type: mimeType,
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer,
+  };
+}
+
+const groups = extract([
+  buildDocument('notes.txt', './notes.txt', 'text/plain'),
+  buildDocument('report.pdf', './report.pdf', 'application/pdf'),
+  buildDocument('archive.zip', './archive.zip', 'application/zip'), // unsupported
+]);
+
+for (const group of groups) {
+  for (const doc of group.documents) {
+    // extraction error — document could not be parsed
+    if (doc.error) {
+      console.error(`[${doc.name}] extraction error: ${doc.error}`);
+      continue;
+    }
+
+    // unsupported MIME type — no handler available
+    if (!doc.content && doc.encoding === 'application/octet-stream') {
+      console.warn(`[${doc.name}] unsupported format`);
+      continue;
+    }
+
+    // empty file or no extractable text
+    if (!doc.content) {
+      console.warn(`[${doc.name}] no text content`);
+      continue;
+    }
+
+    console.log(`[${doc.name}] OK — ${doc.content.length} chars`);
+  }
+}
+```
+
+## Common error scenarios
+
+<AccordionGroup>
+  <Accordion title="Corrupted or truncated files">
+    A file that has been partially written, is incomplete, or has a corrupt internal structure will typically produce an extraction error. The `error` field will contain a message from the underlying parser describing what went wrong.
+  </Accordion>
+
+  <Accordion title="Password-protected documents">
+    Encrypted DOCX, XLSX, PPTX, and PDF files cannot be parsed without the decryption key. undms will return an error for these files. Decrypt the file before passing it to `extract()`.
+  </Accordion>
+
+  <Accordion title="Unsupported MIME type">
+    Binary files such as ZIP archives, executables, or proprietary formats return empty content with `encoding` set to `"application/octet-stream"` and no `error`. Check for this combination to detect unsupported formats.
+  </Accordion>
+
+  <Accordion title="Empty files">
+    A file with zero bytes or a valid structure containing no extractable text returns an empty `content` string with no `error`. The `metadata` object may still be present with zero-value counts.
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+  Do not rely solely on the absence of `error` to confirm that meaningful text was extracted. Always check that `doc.content` is non-empty before using it downstream.
+</Warning>

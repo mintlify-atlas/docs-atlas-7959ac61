@@ -1,0 +1,190 @@
+---
+title: "Similarity Comparison"
+description: "Compare documents against reference texts using multiple algorithms"
+---
+
+undms provides two functions for similarity comparison:
+
+- **`computeDocumentSimilarity`** — extracts documents first, then compares the extracted text against reference texts. Use this when your source content lives in files.
+- **`computeTextSimilarity`** — compares plain strings directly, with no file extraction step. Use this when you already have the source text.
+
+Both functions return a similarity score between 0 and 100. Matches below the configured threshold are filtered out.
+
+## Similarity methods
+
+<AccordionGroup>
+  <Accordion title="jaccard — set-based word overlap">
+    Computes the Jaccard index over the sets of unique words in each text. Each text is lowercased and split on whitespace. The score is `(|intersection| / |union|) × 100`.
+
+    Best for: short texts where word overlap matters more than word order. Fast and language-agnostic.
+  </Accordion>
+
+  <Accordion title="ngram — character trigram matching">
+    Splits both texts into overlapping 3-character substrings (trigrams) and computes their Jaccard similarity. Whitespace is normalized before splitting.
+
+    Best for: longer texts and scenarios where character-level similarity is important (e.g., detecting paraphrasing or OCR output with minor errors).
+  </Accordion>
+
+  <Accordion title="levenshtein — edit distance">
+    Measures how many single-character edits (insertions, deletions, substitutions) are needed to transform the source into the target, then converts that into a 0–100 percentage. Unicode-aware: each code point counts as one character.
+
+    Best for: short texts (up to a few hundred characters) where you need precise string-level similarity.
+  </Accordion>
+
+  <Accordion title="hybrid — weighted combination (default)">
+    Uses a multi-stage strategy that adapts to text length:
+
+    1. **Jaccard pre-filter** — if the Jaccard score is below 20%, return it immediately (fast exit for clearly dissimilar texts).
+    2. **Levenshtein** — for texts under 1,000 characters, apply bounded Levenshtein with an 80% max-distance cap.
+    3. **N-gram** — for texts at or above 1,000 characters, use trigram similarity instead.
+
+    Best for: general use. Balances accuracy and performance across short and long texts.
+  </Accordion>
+</AccordionGroup>
+
+## Score calculation
+
+The final `similarityPercentage` is a weighted blend:
+
+- **80%** content similarity (from the selected algorithm)
+- **20%** text metadata similarity (line count, word count, character count, non-whitespace character count)
+
+The metadata component is only applied when both the source and reference texts produce non-empty `TextMetadata`. This requires that the extracted content (or source string) is non-empty. When metadata is unavailable for either side, the score is 100% content similarity.
+
+## The threshold parameter
+
+The `threshold` parameter (default: `30`) filters out matches whose score falls below that value. Set it higher for stricter matching:
+
+```typescript
+// only return matches with >= 70% similarity
+computeDocumentSimilarity(documents, references, 70, 'hybrid');
+
+// return all matches (no filtering)
+computeDocumentSimilarity(documents, references, 0);
+```
+
+## computeDocumentSimilarity
+
+Extracts documents and compares each one against every reference text.
+
+```typescript
+import fs from 'node:fs';
+import { computeDocumentSimilarity } from 'undms';
+
+const resumeBuffer = fs.readFileSync('./resume.pdf');
+const coverLetterBuffer = fs.readFileSync('./cover-letter.docx');
+
+const referenceTexts = [
+  'Experienced software engineer with a background in distributed systems...',
+  'Five years of product management experience in B2B SaaS...',
+  'Recent computer science graduate seeking entry-level roles...',
+];
+
+const groups = computeDocumentSimilarity(
+  [
+    {
+      name: 'resume.pdf',
+      size: resumeBuffer.byteLength,
+      type: 'application/pdf',
+      lastModified: Date.now(),
+      webkitRelativePath: '',
+      buffer: resumeBuffer,
+    },
+    {
+      name: 'cover-letter.docx',
+      size: coverLetterBuffer.byteLength,
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      lastModified: Date.now(),
+      webkitRelativePath: '',
+      buffer: coverLetterBuffer,
+    },
+  ],
+  referenceTexts,
+  50,       // minimum score threshold
+  'hybrid', // similarity method
+);
+
+for (const group of groups) {
+  for (const doc of group.documents) {
+    console.log(`\n${doc.name}`);
+
+    if (doc.error) {
+      console.error(`  extraction error: ${doc.error}`);
+      continue;
+    }
+
+    if (doc.similarityMatches.length === 0) {
+      console.log('  no matches above threshold');
+      continue;
+    }
+
+    for (const match of doc.similarityMatches) {
+      console.log(
+        `  reference[${match.referenceIndex}]: ${match.similarityPercentage.toFixed(1)}%`,
+      );
+    }
+  }
+}
+```
+
+## computeTextSimilarity
+
+Compares a plain string against reference texts without any file extraction. Useful when you have already extracted or generated the source text.
+
+```typescript
+import { computeTextSimilarity } from 'undms';
+
+const sourceText = `
+  Experienced software engineer specializing in distributed systems,
+  with a track record of building high-throughput data pipelines.
+`;
+
+const referenceTexts = [
+  'Experienced software engineer with a background in distributed systems...',
+  'Five years of product management experience in B2B SaaS...',
+  'Recent computer science graduate seeking entry-level roles...',
+];
+
+const matches = computeTextSimilarity(
+  sourceText,
+  referenceTexts,
+  40,       // minimum score threshold
+  'hybrid', // similarity method
+);
+
+for (const match of matches) {
+  console.log(
+    `reference[${match.referenceIndex}]: ${match.similarityPercentage.toFixed(1)}%`,
+  );
+}
+```
+
+## Interpreting SimilarityMatch
+
+Each match in the result contains:
+
+| Field | Type | Description |
+|---|---|---|
+| `referenceIndex` | `number` | Zero-based index into the `referenceTexts` array |
+| `similarityPercentage` | `number` | Final similarity score, 0–100 |
+
+Matches are not sorted by default. Sort them yourself if you need ranked results:
+
+```typescript
+const ranked = matches.sort((a, b) => b.similarityPercentage - a.similarityPercentage);
+const best = ranked[0];
+console.log(`Best match: reference[${best.referenceIndex}] at ${best.similarityPercentage.toFixed(1)}%`);
+```
+
+## Choosing an algorithm
+
+| Method | Speed | Best for |
+|---|---|---|
+| `jaccard` | Fast | Short texts, keyword-based matching |
+| `ngram` | Moderate | Long texts, paraphrase detection, OCR output |
+| `levenshtein` | Slower on long texts | Short precise strings, typo tolerance |
+| `hybrid` | Fast-to-moderate | General purpose — adapts to text length |
+
+<Note>
+  Similarity computation returns an empty `similarityMatches` array when extraction failed or the extracted content is empty. Always check `doc.error` before relying on similarity results.
+</Note>

@@ -1,80 +1,219 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Extract text and metadata from your first document in minutes"
 ---
 
-## Get started in three steps
+## Extract your first document
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Install undms">
+    Add undms to your project using your preferred package manager.
 
-### Step 1: Set up your local environment
+    <CodeGroup>
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash npm
+    npm install undms
+    ```
 
-### Step 2: Deploy your changes
+    ```bash pnpm
+    pnpm add undms
+    ```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```bash yarn
+    yarn add undms
+    ```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    </CodeGroup>
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Import the library">
+    Import the functions you need. undms ships both ESM and CJS builds.
 
-### Step 3: Go live
+    ```typescript
+    import { extract, computeDocumentSimilarity, computeTextSimilarity } from 'undms';
+    ```
+  </Step>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+  <Step title="Prepare a Document object">
+    Each document is a plain object that matches the `Document` interface. The `buffer` field holds the raw file bytes as a Node.js `Buffer`.
 
-## Next steps
+    ```typescript
+    import type { Document } from 'undms';
 
-Now that you have your docs running, explore these key features:
+    const doc: Document = {
+      name: 'report.txt',          // file name (used in results and error messages)
+      size: 1024,                  // file size in bytes
+      type: 'text/plain',          // MIME type — determines which extractor is used
+      lastModified: Date.now(),    // Unix timestamp in milliseconds
+      webkitRelativePath: '',      // relative path (leave empty if not using File API)
+      buffer: Buffer.from('Hello, undms! This is a plain text document.'),
+    };
+    ```
+  </Step>
 
-<CardGroup cols={2}>
+  <Step title="Call extract() and access results">
+    Pass an array of `Document` objects to `extract()`. Results are returned synchronously, grouped by MIME type.
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+    ```typescript
+    import { extract } from 'undms';
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+    const doc = {
+      name: 'report.txt',
+      size: 1024,
+      type: 'text/plain',
+      lastModified: Date.now(),
+      webkitRelativePath: '',
+      buffer: Buffer.from('Hello, undms! This is a plain text document.'),
+    };
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+    const groups = extract([doc]);
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
+    // groups is an array of GroupedDocuments, one entry per unique MIME type
+    const group = groups[0];
+    console.log(group.mimeType);              // 'text/plain'
 
-</CardGroup>
+    const result = group.documents[0];
+    console.log(result.name);                 // 'report.txt'
+    console.log(result.content);             // 'Hello, undms! This is a plain text document.'
+    console.log(result.processingTime);      // extraction time in milliseconds
+    console.log(result.metadata?.text?.wordCount); // 7
+    ```
+  </Step>
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+  <Step title="Compare documents with similarity (optional)">
+    Use `computeDocumentSimilarity` to extract and score documents against reference texts in one call, or use `computeTextSimilarity` to compare plain strings directly.
+
+    ```typescript
+    import { computeDocumentSimilarity, computeTextSimilarity } from 'undms';
+
+    // Compare a document against reference texts
+    const similarityGroups = computeDocumentSimilarity(
+      [
+        {
+          name: 'essay.txt',
+          size: 512,
+          type: 'text/plain',
+          lastModified: Date.now(),
+          webkitRelativePath: '',
+          buffer: Buffer.from('The quick brown fox jumps over the lazy dog.'),
+        },
+      ],
+      ['The quick brown fox jumps over the lazy dog.', 'Completely unrelated content.'],
+      50,       // minimum similarity threshold (0–100); matches below this are excluded
+      'hybrid', // algorithm: 'jaccard' | 'ngram' | 'levenshtein' | 'hybrid'
+    );
+
+    const matches = similarityGroups[0].documents[0].similarityMatches;
+    console.log(matches[0].referenceIndex);        // 0 (index into referenceTexts)
+    console.log(matches[0].similarityPercentage);  // ~100
+    ```
+  </Step>
+</Steps>
+
+## Full examples
+
+### Extract a plain text document
+
+```typescript
+import { extract } from 'undms';
+
+const content = `
+  Project Report Q1 2026
+  Author: Jane Smith
+  Summary: Revenue increased by 12% year-over-year.
+`.trim();
+
+const groups = extract([
+  {
+    name: 'q1-report.txt',
+    size: Buffer.byteLength(content),
+    type: 'text/plain',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: Buffer.from(content),
+  },
+]);
+
+const doc = groups[0].documents[0];
+
+console.log('Content:', doc.content);
+console.log('Lines:', doc.metadata?.text?.lineCount);
+console.log('Words:', doc.metadata?.text?.wordCount);
+console.log('Characters:', doc.metadata?.text?.characterCount);
+console.log('Processing time (ms):', doc.processingTime);
+```
+
+### Compare documents with computeDocumentSimilarity
+
+```typescript
+import { computeDocumentSimilarity } from 'undms';
+
+const sourceContent = 'alpha beta gamma delta epsilon';
+const referenceTexts = [
+  'alpha beta gamma delta epsilon', // identical
+  'zeta eta theta iota kappa',      // unrelated
+];
+
+const groups = computeDocumentSimilarity(
+  [
+    {
+      name: 'source.txt',
+      size: Buffer.byteLength(sourceContent),
+      type: 'text/plain',
+      lastModified: Date.now(),
+      webkitRelativePath: '',
+      buffer: Buffer.from(sourceContent),
+    },
+  ],
+  referenceTexts,
+  30,       // include matches with score >= 30
+  'hybrid', // weighted combination of Jaccard, N-gram, and Levenshtein
+);
+
+const doc = groups[0].documents[0];
+
+for (const match of doc.similarityMatches) {
+  console.log(`Reference ${match.referenceIndex}: ${match.similarityPercentage.toFixed(1)}%`);
+}
+// Reference 0: ~100.0%
+```
+
+### Compare plain text with computeTextSimilarity
+
+```typescript
+import { computeTextSimilarity } from 'undms';
+
+const matches = computeTextSimilarity(
+  'alpha beta gamma',
+  ['alpha beta gamma', 'different text entirely'],
+  80,        // only return matches with score >= 80
+  'jaccard', // set-based similarity using the Jaccard index
+);
+
+for (const match of matches) {
+  console.log(`Reference ${match.referenceIndex}: ${match.similarityPercentage.toFixed(1)}%`);
+}
+// Reference 0: 100.0%
+// (Reference 1 is excluded because its score is below the 80 threshold)
+```
+
+## Handling errors
+
+Extraction errors do not throw — they are returned in the `error` field of the corresponding `DocumentMetadata` object. Always check this field when processing untrusted or potentially malformed files.
+
+```typescript
+import { extract } from 'undms';
+
+const groups = extract([myDocument]);
+const doc = groups[0].documents[0];
+
+if (doc.error) {
+  console.error(`Failed to extract ${doc.name}:`, doc.error);
+} else {
+  console.log('Extracted content:', doc.content);
+}
+```
+
+<Tip>
+  Pass multiple documents in a single `extract()` call. Documents with the same MIME type are processed concurrently by Rayon, so batching is significantly faster than calling `extract()` once per document.
+</Tip>

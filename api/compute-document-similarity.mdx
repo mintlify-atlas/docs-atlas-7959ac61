@@ -1,0 +1,164 @@
+---
+title: "computeDocumentSimilarity()"
+description: "Extract documents and compute similarity against reference texts"
+---
+
+## Signature
+
+```typescript
+computeDocumentSimilarity(
+  documents: Array<Document>,
+  referenceTexts: Array<string>,
+  similarityThreshold?: number | null,
+  similarityMethod?: string | null
+): Array<GroupedDocumentsWithSimilarity>
+```
+
+## Import
+
+```typescript
+import { computeDocumentSimilarity } from 'undms';
+```
+
+## Parameters
+
+<ParamField path="documents" type="Array<Document>" required>
+  Documents to extract and compare. Each document must include a `name`, `type` (MIME type), and `buffer` with the raw file bytes.
+</ParamField>
+
+<ParamField path="referenceTexts" type="Array<string>" required>
+  Candidate reference texts to compare extracted document content against. The index of each string corresponds to the `referenceIndex` value in returned `SimilarityMatch` objects.
+</ParamField>
+
+<ParamField path="similarityThreshold" type="number" default="30">
+  Minimum similarity score (0–100) required for a match to be included in the results. Matches below this threshold are omitted. Defaults to `30` when omitted or `null`.
+</ParamField>
+
+<ParamField path="similarityMethod" type="string" default="hybrid">
+  Similarity algorithm to use. One of `jaccard`, `ngram`, `levenshtein`, or `hybrid`. Defaults to `hybrid` when omitted, `null`, or an unrecognized value.
+</ParamField>
+
+## Returns
+
+`Array<GroupedDocumentsWithSimilarity>` — documents grouped by MIME type, each with per-document similarity results attached.
+
+<ResponseField name="mimeType" type="string">
+  The MIME type shared by all documents in this group.
+</ResponseField>
+
+<ResponseField name="documents" type="Array<DocumentMetadataWithSimilarity>">
+  Extracted documents with their similarity matches.
+
+  <Expandable title="DocumentMetadataWithSimilarity properties">
+    <ResponseField name="name" type="string">
+      Original file name.
+    </ResponseField>
+    <ResponseField name="size" type="number">
+      File size in bytes.
+    </ResponseField>
+    <ResponseField name="processingTime" type="number">
+      Extraction time in milliseconds.
+    </ResponseField>
+    <ResponseField name="encoding" type="string">
+      Detected encoding, or `application/octet-stream` for unsupported types.
+    </ResponseField>
+    <ResponseField name="content" type="string">
+      Extracted plain text content.
+    </ResponseField>
+    <ResponseField name="metadata" type="MetadataPayload | undefined">
+      Format-specific metadata when available.
+    </ResponseField>
+    <ResponseField name="error" type="string | undefined">
+      Extraction error message when extraction fails.
+    </ResponseField>
+    <ResponseField name="similarityMatches" type="Array<SimilarityMatch>">
+      Similarity results for each reference text that meets the threshold.
+
+      <Expandable title="SimilarityMatch properties">
+        <ResponseField name="referenceIndex" type="number">
+          Index of the matching entry in the `referenceTexts` array.
+        </ResponseField>
+        <ResponseField name="similarityPercentage" type="number">
+          Final similarity score from 0–100.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## How scoring works
+
+The final similarity score is a weighted blend of two components:
+
+- **80% — content similarity**: computed between the extracted document text and the reference text using the selected algorithm.
+- **20% — text metadata similarity**: computed from structural counts (line count, word count, character count, and non-whitespace character count) derived from both texts.
+
+When text metadata is not available for either side, the score falls back to content similarity alone.
+
+## Similarity methods
+
+| Method | Description |
+| --- | --- |
+| `jaccard` | Set-based similarity using the Jaccard index over word tokens |
+| `ngram` | N-gram token matching (default: trigrams) |
+| `levenshtein` | Edit distance-based similarity |
+| `hybrid` | Weighted combination of all three methods (default) |
+
+<Note>
+  When extraction fails or the extracted content is empty, `similarityMatches` will be an empty array — no error is thrown.
+</Note>
+
+## Example
+
+```typescript
+import { computeDocumentSimilarity } from 'undms';
+import { readFileSync } from 'node:fs';
+
+const documents = [
+  {
+    name: 'contract.docx',
+    size: 51200,
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    lastModified: Date.now(),
+    webkitRelativePath: '',
+    buffer: readFileSync('./contract.docx'),
+  },
+];
+
+const referenceTexts = [
+  'This agreement is entered into between the parties...',
+  'Terms and conditions of service apply to all users...',
+];
+
+const result = computeDocumentSimilarity(
+  documents,
+  referenceTexts,
+  70,       // only include matches with score >= 70
+  'hybrid', // use the hybrid algorithm
+);
+
+for (const group of result) {
+  for (const doc of group.documents) {
+    console.log(`${doc.name} matches:`);
+    for (const match of doc.similarityMatches) {
+      console.log(
+        `  reference[${match.referenceIndex}] — ${match.similarityPercentage.toFixed(1)}%`
+      );
+    }
+  }
+}
+```
+
+## Related
+
+<CardGroup cols={3}>
+  <Card title="computeTextSimilarity()" icon="text" href="/api/compute-text-similarity">
+    Compare plain text without file extraction
+  </Card>
+  <Card title="Document type" icon="file" href="/api/types/document">
+    Input document interface
+  </Card>
+  <Card title="SimilarityMatch type" icon="percent" href="/api/types/similarity">
+    Similarity result structure
+  </Card>
+</CardGroup>

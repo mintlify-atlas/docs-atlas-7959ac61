@@ -1,0 +1,96 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "undms",
+  "projectDescription": "A high-performance Node.js library for extracting text and metadata from document files (PDF, DOCX, XLSX, PPTX, images, and plain text) with built-in text similarity comparison algorithms.",
+  "theme": "luma",
+  "primaryColor": "#1a1a1a",
+  "lightColor": "#f5f5f5",
+  "darkColor": "#0a0a0a",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/document-extraction",
+              "guides/similarity-comparison",
+              "guides/ocr-images",
+              "guides/error-handling"
+            ]
+          },
+          {
+            "group": "Supported Formats",
+            "pages": [
+              "formats/overview",
+              "formats/text",
+              "formats/office-documents",
+              "formats/pdf",
+              "formats/images"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Functions",
+            "pages": [
+              "api/extract",
+              "api/compute-document-similarity",
+              "api/compute-text-similarity"
+            ]
+          },
+          {
+            "group": "Types",
+            "pages": [
+              "api/types/document",
+              "api/types/metadata",
+              "api/types/similarity"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Multi-format document extraction (PDF, DOCX, XLSX, PPTX, plain text, images)",
+    "Four similarity algorithms: Jaccard, N-gram, Levenshtein, and Hybrid",
+    "OCR text extraction from images via Tesseract",
+    "Rich format-specific metadata (EXIF, PDF info, DOCX stats, XLSX sheets)",
+    "Parallel document processing using Rayon for high throughput",
+    "Native Node.js addon via napi-rs with full TypeScript support",
+    "Cross-platform binaries for Windows, macOS, and Linux (x64 and arm64)",
+    "Automatic character encoding detection"
+  ],
+  "publicApiSurface": [
+    "extract(documents: Document[]): GroupedDocuments[]",
+    "computeDocumentSimilarity(documents, referenceTexts, threshold?, method?): GroupedDocumentsWithSimilarity[]",
+    "computeTextSimilarity(sourceText, referenceTexts, threshold?, method?): SimilarityMatch[]",
+    "interface Document",
+    "interface DocumentMetadata",
+    "interface DocumentMetadataWithSimilarity",
+    "interface GroupedDocuments",
+    "interface GroupedDocumentsWithSimilarity",
+    "interface SimilarityMatch",
+    "interface MetadataPayload",
+    "interface TextMetadata",
+    "interface DocxMetadata",
+    "interface XlsxMetadata",
+    "interface PptxMetadata",
+    "interface PdfMetadata",
+    "interface ImageMetadata",
+    "interface ImageLocation",
+    "interface PdfPageSize"
+  ]
+}
